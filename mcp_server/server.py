@@ -109,7 +109,12 @@ mcp = FastMCP(
     stateless_http=True,
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=["mcp.example.com", "127.0.0.1", "localhost"],
+        # Set MCP_ALLOWED_HOSTS to the public host name(s), comma-separated.
+        allowed_hosts=[
+            h.strip()
+            for h in os.environ.get("MCP_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+            if h.strip()
+        ],
         allowed_origins=["https://claude.ai", "https://*.claude.ai"],
     ),
 )
@@ -822,4 +827,35 @@ async def query_sql(ctx: Context, sql: str) -> dict[str, Any]:
     }
 
 
-app = mcp.streamable_http_app()
+MCP_TOKEN = os.environ.get("MCP_TOKEN", "")
+
+
+def require_bearer_token(inner):
+    """ASGI wrapper: when MCP_TOKEN is set, every HTTP request needs
+    `Authorization: Bearer <MCP_TOKEN>`. query_sql reads any table, so do not
+    expose this server beyond localhost without a token (and a read-only DB
+    role for ONEC_DB_USER)."""
+    import hmac
+
+    if not MCP_TOKEN:
+        return inner
+
+    expected = f"Bearer {MCP_TOKEN}".encode()
+
+    async def app(scope, receive, send):
+        if scope["type"] == "http":
+            got = dict(scope.get("headers") or []).get(b"authorization", b"")
+            if not hmac.compare_digest(got, expected):
+                await send({
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [(b"content-type", b"application/json")],
+                })
+                await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
+                return
+        await inner(scope, receive, send)
+
+    return app
+
+
+app = require_bearer_token(mcp.streamable_http_app())

@@ -31,7 +31,7 @@ export default function LivePage() {
     fetch('/api/live')
       .then(res => res.json())
       .then((d: LiveDashboardData) => {
-        if ('error' in d) throw new Error((d as any).error);
+        if ('error' in d) throw new Error(String((d as { error?: unknown }).error));
         setData(d);
         setLastUpdate(new Date());
         setError(null);
