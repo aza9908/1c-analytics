@@ -22,6 +22,14 @@ source "$ROOT/.env"
 set +a
 
 exec >>"$LOG" 2>&1
+
+# Один запуск на сущность: если прошлый cron-запуск ещё идёт (медленный 1C),
+# новый тихо выходит, а не грузит те же данные параллельно.
+exec 9>"/tmp/onec-loader-${ENTITY}.lock"
+if ! flock -n 9; then
+  echo "[$(date -Iseconds)] $ENTITY: previous run still in progress, skipping"
+  exit 0
+fi
 echo
 echo "============================================================"
 echo "[$(date -Iseconds)] starting loader: $ENTITY"

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+import os
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from etl.config import onec_config
@@ -23,6 +24,12 @@ logger = logging.getLogger(__name__)
 
 ENTITY = "receipts"
 DEFAULT_START = "2024-01-01T00:00:00"
+
+# Чеки могут провести задним числом или провести позже, чем они созданы.
+# Если брать строго Date >= watermark, такие чеки пропадают навсегда. Поэтому
+# каждый запуск перечитывает окно в несколько дней до watermark: UPSERT по
+# Ref_Key делает повторную загрузку безопасной.
+LOOKBACK_DAYS = int(os.environ.get("RECEIPTS_LOOKBACK_DAYS", "3"))
 
 # RAW upsert: батч из jsonb-массива → UPSERT по Ref_Key
 UPSERT_RAW = """
@@ -106,10 +113,17 @@ def _format_odata_ts(ts: datetime) -> str:
     return ts.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def start_from(last_ts: datetime | None, lookback_days: int = LOOKBACK_DAYS) -> str:
+    """Start of the OData window: watermark minus the lookback, or DEFAULT_START."""
+    if last_ts is None:
+        return DEFAULT_START
+    return _format_odata_ts(last_ts - timedelta(days=max(0, lookback_days)))
+
+
 def main() -> None:
     cfg = onec_config()
     last_ts, _ = get_watermark(ENTITY)
-    start_str = _format_odata_ts(last_ts) if last_ts else DEFAULT_START
+    start_str = start_from(last_ts)
     filter_ = f"Date ge datetime'{start_str}' and Posted eq true"
 
     before = {"ts": start_str}

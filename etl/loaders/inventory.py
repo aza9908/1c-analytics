@@ -5,8 +5,13 @@ Source: AccumulationRegister_ТоварыНаСкладах/Balance() — вир
 
 Стратегия:
   1) скачать все balance-записи (Постранично через $top/$skip)
-  2) полностью заменить mart.inventory (TRUNCATE + INSERT)
-  3) сделать snapshot в raw.inventory_snapshots (по сегодняшней дате)
+  2) в одной транзакции заменить mart.inventory (DELETE + INSERT) и записать
+     snapshot в raw.inventory_snapshots (по сегодняшней дате)
+
+Сначала скачиваем всё, потом пишем. Раньше TRUNCATE коммитился до загрузки:
+пока шла выгрузка, дашборд показывал пустые остатки, а если 1C падал на
+середине, остатки так и оставались пустыми или неполными. DELETE вместо
+TRUNCATE: читатели видят старые остатки до самого коммита и не блокируются.
 """
 from __future__ import annotations
 
@@ -59,31 +64,40 @@ ON CONFLICT (store_guid, product_guid) DO UPDATE
 """
 
 
+def replace_inventory(conn, batches: list[list[dict]], snapshot_date: date) -> None:
+    """Replace mart.inventory and upsert today's snapshot inside the caller's
+    transaction. The caller commits; on any error nothing is changed."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM mart.inventory;")
+        for batch in batches:
+            payload = json.dumps(batch, default=str)
+            cur.execute(UPSERT_RAW_SNAPSHOT, (snapshot_date, payload))
+            cur.execute(INSERT_MART, (payload,))
+
+
 def main() -> None:
     cfg = onec_config()
     today = date.today()
     with run(ENTITY, watermark_before={"snapshot_date": str(today)}) as (stats, after):
-        # Полная замена mart.inventory: чистим, потом наполняем.
-        with OnecClient(cfg) as client, connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("TRUNCATE mart.inventory;")
-            conn.commit()
-
+        # 1) Скачиваем все страницы. Если 1C упадёт здесь, база не тронута.
+        batches: list[list[dict]] = []
+        with OnecClient(cfg) as client:
             for batch in client.paginate(
                 "AccumulationRegister_ТоварыНаСкладах/Balance",
                 # ВНаличииBalance > 0 — отсекаем пустые ноль-строки сразу
                 filter_="ВНаличииBalance gt 0",
                 page_size=2000,
             ):
-                payload = json.dumps(batch, default=str)
-                with conn.cursor() as cur:
-                    cur.execute(UPSERT_RAW_SNAPSHOT, (today, payload))
-                    cur.execute(INSERT_MART, (payload,))
-                conn.commit()
+                batches.append(batch)
                 stats.rows_fetched += len(batch)
-                stats.rows_inserted += len(batch)
                 stats.pages_fetched += 1
                 logger.info("[%s] page rows=%d total=%d", ENTITY, len(batch), stats.rows_fetched)
+
+        # 2) Полная замена mart.inventory одной транзакцией.
+        with connect() as conn:
+            replace_inventory(conn, batches, today)
+            conn.commit()
+        stats.rows_inserted = stats.rows_fetched
         after["snapshot_date"] = str(today)
         after["new_ts"] = datetime.now(timezone.utc)
 
