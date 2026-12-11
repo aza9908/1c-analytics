@@ -14,13 +14,13 @@ import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-# 1C OData Date — naive wall-clock в часовом поясе компании (Алматы).
-ONEC_TZ = ZoneInfo("Asia/Almaty")
-
 from etl.config import onec_config
 from etl.loaders.db import connect
 from etl.loaders.state import get_watermark, run
 from etl.onec.client import OnecClient
+
+# 1C OData Date — naive wall-clock в часовом поясе компании (Алматы).
+ONEC_TZ = ZoneInfo("Asia/Almaty")
 
 logger = logging.getLogger(__name__)
 

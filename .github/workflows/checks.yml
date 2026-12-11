@@ -1,0 +1,33 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - name: Python environments
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+          python -m venv .venv-etl
+          .venv-etl/bin/pip install -r airflow/requirements.txt pytest==8.3.4
+      - name: Lint, typecheck, tests
+        run: bash scripts/check.sh
+      - name: Build
+        run: npx next build

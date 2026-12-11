@@ -69,11 +69,13 @@ export default function AbcXyzPage() {
   const paretoData = useMemo(() => {
     const sorted = [...products].sort((a, b) => b.revenue - a.revenue);
     const totalRev = sorted.reduce((s, p) => s + p.revenue, 0);
+    const rows: { idx: number; name: string; revenue: number; pct: number }[] = [];
     let cumulative = 0;
-    return sorted.map((p, i) => {
+    for (const [i, p] of sorted.entries()) {
       cumulative += p.revenue;
-      return { idx: i + 1, name: p.name, revenue: p.revenue, pct: totalRev > 0 ? (cumulative / totalRev) * 100 : 0 };
-    });
+      rows.push({ idx: i + 1, name: p.name, revenue: p.revenue, pct: totalRev > 0 ? (cumulative / totalRev) * 100 : 0 });
+    }
+    return rows;
   }, [products]);
 
   const filteredProducts = useMemo(() => {

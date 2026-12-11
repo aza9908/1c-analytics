@@ -85,7 +85,7 @@ export default function DataPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Данные · ETL</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Cron-loader'ы по 1C OData. Аналог Airflow DAG-ов. Время — Asia/Almaty (UTC+5).
+            Cron-loader&apos;ы по 1C OData. Аналог Airflow DAG-ов. Время — Asia/Almaty (UTC+5).
           </p>
         </div>
         <button
