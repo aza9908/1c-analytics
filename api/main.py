@@ -1,16 +1,17 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from api.deps import close_pool, init_pool
+from api.deps import check_startup_config, close_pool, init_pool, require_api_key
 from api.routers import data, etl, health, live
 from api.settings import settings
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    check_startup_config()
     await init_pool()
     yield
     await close_pool()
@@ -31,10 +32,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# /health stays open for liveness checks; every data endpoint needs X-API-Key
+# when API_KEY is set (and API_KEY is mandatory in production).
+protected = [Depends(require_api_key)]
 app.include_router(health.router)
-app.include_router(live.router)
-app.include_router(data.router)
-app.include_router(etl.router)
+app.include_router(live.router, dependencies=protected)
+app.include_router(data.router, dependencies=protected)
+app.include_router(etl.router, dependencies=protected)
 
 
 @app.get("/")

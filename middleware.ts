@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, AUTH_DISABLED, expectedToken, safeEq } from "@/lib/auth";
+import { AUTH_COOKIE, AUTH_DISABLED, authMisconfigured, expectedToken, safeEq } from "@/lib/auth";
 
 // Всё под авторизацией. Для /api/* возвращаем 401 JSON (чтобы client fetch
 // не следовал за 307 на HTML логина и не парсил его как JSON → "Нет данных").
@@ -7,6 +7,14 @@ import { AUTH_COOKIE, AUTH_DISABLED, expectedToken, safeEq } from "@/lib/auth";
 
 export async function middleware(req: NextRequest) {
   if (AUTH_DISABLED) return NextResponse.next();
+
+  const misconfigured = authMisconfigured();
+  if (misconfigured) {
+    return new NextResponse(
+      JSON.stringify({ error: "auth_not_configured", detail: misconfigured, code: 503 }),
+      { status: 503, headers: { "content-type": "application/json" } },
+    );
+  }
 
   const token = req.cookies.get(AUTH_COOKIE)?.value;
   if (token) {

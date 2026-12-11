@@ -17,6 +17,12 @@ class Settings(BaseSettings):
         alias="ALLOWED_ORIGINS",
     )
     api_key: str = Field(default="", alias="API_KEY")
+    # "production" makes API_KEY mandatory: the API refuses to start without it.
+    env: str = Field(default="development", alias="ONEC_ENV")
+
+    @property
+    def is_production(self) -> bool:
+        return self.env.strip().lower() in {"prod", "production"}
 
     @property
     def dsn(self) -> str:

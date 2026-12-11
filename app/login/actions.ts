@@ -1,8 +1,16 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AUTH_COOKIE, credsMatch, expectedToken } from "@/lib/auth";
+import {
+  AUTH_COOKIE,
+  authMisconfigured,
+  clearLoginFailures,
+  credsMatch,
+  expectedToken,
+  loginBlocked,
+  recordLoginFailure,
+} from "@/lib/auth";
 
 export interface LoginState {
   ok: boolean | null;
@@ -24,9 +32,21 @@ export async function loginAction(
   const pass = String(formData.get("pass") ?? "");
   const next = sanitizeNext(String(formData.get("next") ?? "/"));
 
+  if (authMisconfigured()) {
+    return { ok: false, error: "Вход не настроен на сервере: задайте BASIC_AUTH_PASS и AUTH_SECRET" };
+  }
+
+  const h = await headers();
+  const ip = h.get("x-real-ip") || h.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  if (loginBlocked(ip)) {
+    return { ok: false, error: "Слишком много попыток. Попробуйте через 15 минут" };
+  }
+
   if (!credsMatch(user, pass)) {
+    recordLoginFailure(ip);
     return { ok: false, error: "Неверный логин или пароль" };
   }
+  clearLoginFailures(ip);
 
   const token = await expectedToken();
   const jar = await cookies();
